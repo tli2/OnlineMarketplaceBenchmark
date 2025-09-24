@@ -1,4 +1,4 @@
-﻿using Common.Http;
+﻿using Common.Networking;
 
 namespace Statefun.Infra;
 

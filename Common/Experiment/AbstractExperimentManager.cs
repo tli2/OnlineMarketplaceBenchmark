@@ -1,6 +1,6 @@
 ﻿using Common.DataGeneration;
 using Common.Entities;
-using Common.Http;
+using Common.Networking;
 using Common.Infra;
 using Common.Metric;
 using Common.Services;

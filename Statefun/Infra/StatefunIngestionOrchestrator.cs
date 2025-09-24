@@ -3,7 +3,7 @@ using Common.Ingestion.Config;
 using DuckDB.NET.Data;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using Common.Http;
+using Common.Networking;
 
 namespace Statefun.Infra;
 

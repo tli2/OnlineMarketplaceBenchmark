@@ -4,7 +4,7 @@ using Common.Streaming;
 using Common.Workload.Metrics;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using Common.Http;
+using Common.Networking;
 
 namespace Statefun.Workload;
 

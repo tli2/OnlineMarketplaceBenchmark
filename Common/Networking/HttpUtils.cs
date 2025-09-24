@@ -1,6 +1,6 @@
 ﻿using System.Text;
 
-namespace Common.Http;
+namespace Common.Networking;
 
 public sealed class HttpUtils
 {

@@ -3,7 +3,7 @@ using Daprr.Metric;
 using Daprr.Streaming.Redis;
 using Common.Experiment;
 using Common.Streaming;
-using Common.Http;
+using Common.Networking;
 using Common.Workers.Seller;
 using Common.Workload;
 using Common.Workers.Customer;

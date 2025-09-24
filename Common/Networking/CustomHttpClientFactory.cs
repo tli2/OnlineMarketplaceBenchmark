@@ -1,4 +1,4 @@
-﻿namespace Common.Http;
+﻿namespace Common.Networking;
 
 public sealed class CustomHttpClientFactory : IHttpClientFactory
 {

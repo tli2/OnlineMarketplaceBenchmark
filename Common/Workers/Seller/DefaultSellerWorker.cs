@@ -1,5 +1,5 @@
 ﻿using Common.Entities;
-using Common.Http;
+using Common.Networking;
 using Common.Infra;
 using Common.Requests;
 using Common.Streaming;
