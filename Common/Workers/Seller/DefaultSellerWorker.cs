@@ -16,18 +16,17 @@ namespace Common.Workers.Seller;
  */
 public class DefaultSellerWorker : AbstractSellerWorker
 {
+    private readonly ISellerServiceClient serviceClient;
 
-    private readonly HttpClient httpClient;
-
-	protected DefaultSellerWorker(int sellerId, IHttpClientFactory httpClientFactory, SellerWorkerConfig workerConfig, ILogger logger) : base(sellerId, workerConfig, logger)
+	protected DefaultSellerWorker(int sellerId, ISellerServiceClient serviceClient, SellerWorkerConfig workerConfig, ILogger logger) : base(sellerId, workerConfig, logger)
 	{
-        this.httpClient = httpClientFactory.CreateClient();
+        this.serviceClient = serviceClient;       
 	}
 
-	public static DefaultSellerWorker BuildSellerWorker(int sellerId, IHttpClientFactory httpClientFactory, SellerWorkerConfig workerConfig)
+	public static DefaultSellerWorker BuildSellerWorker(int sellerId, ISellerServiceClient serviceClient, SellerWorkerConfig workerConfig)
     {
         var logger = LoggerProxy.GetInstance("SellerThread_"+ sellerId);
-        return new DefaultSellerWorker(sellerId, httpClientFactory, workerConfig, logger);
+        return new DefaultSellerWorker(sellerId, serviceClient, workerConfig, logger);
     }
 
     protected override void SendUpdatePriceRequest(Product product, string tid)
@@ -38,9 +37,11 @@ public class DefaultSellerWorker : AbstractSellerWorker
             new PriceUpdate(this.sellerId, product.product_id, product.price, product.version, tid));
         request.Content = HttpUtils.BuildPayload(serializedObject);
         var startTs = DateTime.UtcNow;
-        try {
-            var resp = this.httpClient.Send(request, HttpCompletionOption.ResponseHeadersRead);
-            if (resp.IsSuccessStatusCode)
+        try
+        {
+            var resp = serviceClient.UpdatePrice(new PriceUpdate(sellerId, product.product_id, product.price, product.version,
+                tid));
+            if (resp.IsSuccess)
             {
                 this.DoAfterSuccessUpdate(tid, TransactionType.PRICE_UPDATE);
                 this.submittedTransactions.Add(new TransactionIdentifier(tid, TransactionType.PRICE_UPDATE, startTs));
@@ -48,7 +49,7 @@ public class DefaultSellerWorker : AbstractSellerWorker
             else
             {
                 this.abortedTransactions.Add(new TransactionMark(tid, TransactionType.PRICE_UPDATE, this.sellerId, MarkStatus.ABORT, "product"));
-                this.logger.LogWarning("Seller {0} failed to update product {1} price: {2}", this.sellerId, product.product_id, resp.ReasonPhrase);
+                this.logger.LogWarning("Seller {0} failed to update product {1} price: {2}", this.sellerId, product.product_id, resp.ErrorMessage);
             }
         } catch(Exception e)
         {
@@ -59,15 +60,10 @@ public class DefaultSellerWorker : AbstractSellerWorker
 
     protected override void SendProductUpdateRequest(Product product, string tid)
     {
-        string productJson = JsonConvert.SerializeObject(product);
-        HttpRequestMessage message = new(HttpMethod.Put, this.config.productUrl)
-        {
-            Content = HttpUtils.BuildPayload(productJson)
-        };
         var startTs = DateTime.UtcNow;
         try {
-            var resp = this.httpClient.Send(message, HttpCompletionOption.ResponseHeadersRead);
-            if (resp.IsSuccessStatusCode)
+            var resp = serviceClient.UpdateProduct(product);
+            if (resp.IsSuccess)
             {
                 this.DoAfterSuccessUpdate(tid, TransactionType.UPDATE_PRODUCT);
                 this.submittedTransactions.Add(new TransactionIdentifier(tid, TransactionType.UPDATE_PRODUCT, startTs));
@@ -75,7 +71,7 @@ public class DefaultSellerWorker : AbstractSellerWorker
             else
             {
                 this.abortedTransactions.Add(new TransactionMark(tid, TransactionType.UPDATE_PRODUCT, this.sellerId, MarkStatus.ABORT, "product"));
-                this.logger.LogWarning("Seller {0} failed to update product {1} version: {2}", this.sellerId, product.product_id, resp.ReasonPhrase);
+                this.logger.LogWarning("Seller {0} failed to update product {1} version: {2}", this.sellerId, product.product_id, resp.ErrorMessage);
             }
         } catch(Exception e)
         {
@@ -93,12 +89,10 @@ public class DefaultSellerWorker : AbstractSellerWorker
     {
         try
         {
-            HttpRequestMessage message = new(HttpMethod.Get, config.sellerUrl + "/dashboard/" + this.sellerId);
-            message.Headers.Accept.Add(new System.Net.Http.Headers.MediaTypeWithQualityHeaderValue("application/json"));
             var startTs = DateTime.UtcNow;
-            var response = this.httpClient.Send(message);
+            var response = serviceClient.QueryDashboard(sellerId);
             var endTs = DateTime.UtcNow;
-            if (response.IsSuccessStatusCode)
+            if (response.IsSuccess)
             {
                 this.finishedTransactions.Add(new TransactionOutput(tid, endTs));
                 this.submittedTransactions.Add(new TransactionIdentifier(tid, TransactionType.QUERY_DASHBOARD, startTs));
@@ -106,7 +100,7 @@ public class DefaultSellerWorker : AbstractSellerWorker
             else
             {
                 this.abortedTransactions.Add(new TransactionMark(tid, TransactionType.QUERY_DASHBOARD, this.sellerId, MarkStatus.ABORT, "seller"));
-                this.logger.LogWarning("Seller {0} - {1} - Dashboard retrieval failed: {2}", this.sellerId, startTs, response.ReasonPhrase);
+                this.logger.LogWarning("Seller {0} - {1} - Dashboard retrieval failed: {2}", this.sellerId, startTs, response.ErrorMessage);
             }
         }
         catch (Exception e)

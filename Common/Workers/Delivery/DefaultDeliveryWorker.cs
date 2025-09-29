@@ -1,5 +1,6 @@
 ﻿using System.Collections.Concurrent;
 using Common.Infra;
+using Common.Networking;
 using Common.Streaming;
 using Common.Workload;
 using Common.Workload.Delivery;
@@ -13,7 +14,7 @@ namespace Common.Workers.Delivery;
  */
 public class DefaultDeliveryWorker : IDeliveryWorker
 {
-    protected readonly HttpClient httpClient;
+    protected readonly IDeliveryServiceClient serviceClient;
 
     protected readonly DeliveryWorkerConfig config;
 
@@ -25,16 +26,16 @@ public class DefaultDeliveryWorker : IDeliveryWorker
 
     protected readonly ConcurrentBag<TransactionOutput> finishedTransactions;
 
-    public static DefaultDeliveryWorker BuildDeliveryWorker(IHttpClientFactory httpClientFactory, DeliveryWorkerConfig config)
+    public static DefaultDeliveryWorker BuildDeliveryWorker(IDeliveryServiceClient serviceClient, DeliveryWorkerConfig config)
     {
         var logger = LoggerProxy.GetInstance("DeliveryWorker");
-        return new DefaultDeliveryWorker(config, httpClientFactory, logger);
+        return new DefaultDeliveryWorker(config, serviceClient, logger);
     }
 
-    protected DefaultDeliveryWorker(DeliveryWorkerConfig config, IHttpClientFactory httpClientFactory, ILogger logger)
+    protected DefaultDeliveryWorker(DeliveryWorkerConfig config, IDeliveryServiceClient serviceClient, ILogger logger)
     {
         this.config = config;
-        this.httpClient = httpClientFactory.CreateClient();
+        this.serviceClient = serviceClient;
         this.logger = logger;
         this.abortedTransactions = new();
         this.submittedTransactions = new();
@@ -43,11 +44,10 @@ public class DefaultDeliveryWorker : IDeliveryWorker
 
     public virtual void Run(string tid)
     {
-        HttpRequestMessage message = new HttpRequestMessage(HttpMethod.Patch, this.config.shipmentUrl + "/" + tid);
         var initTime = DateTime.UtcNow;
         try {
-            var resp = this.httpClient.Send(message);
-            if (resp.IsSuccessStatusCode)
+            var resp = serviceClient.Update(tid);
+            if (resp.IsSuccess)
             {
                 var endTime = DateTime.UtcNow;
                 var init = new TransactionIdentifier(tid, TransactionType.UPDATE_DELIVERY, initTime);
@@ -57,7 +57,7 @@ public class DefaultDeliveryWorker : IDeliveryWorker
             else
             {
                 this.abortedTransactions.Add(new TransactionMark(tid, TransactionType.UPDATE_DELIVERY, 1, MarkStatus.ABORT, "shipment"));
-                this.logger.LogDebug("Delivery worker failed to update delivery for TID {0}: {1}", tid, resp.ReasonPhrase);
+                this.logger.LogDebug("Delivery worker failed to update delivery for TID {0}: {1}", tid, resp.ErrorMessage);
             }
         } catch(Exception e)
         {

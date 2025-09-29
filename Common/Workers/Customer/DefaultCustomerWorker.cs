@@ -16,23 +16,23 @@ namespace Common.Workers.Customer;
  */
 public class DefaultCustomerWorker : AbstractCustomerWorker
 {
-    protected readonly HttpClient httpClient;
+    protected readonly ICartServiceClient serviceClient;
 
     protected readonly IDictionary<(int sellerId, int productId), Product> cartItems;
 
     protected readonly ISet<string> tids;
 
-    protected DefaultCustomerWorker(ISellerService sellerService, int numberOfProducts, CustomerWorkerConfig config, Entities.Customer customer, HttpClient httpClient, ILogger logger) : base(sellerService, numberOfProducts, config, customer, logger)
+    protected DefaultCustomerWorker(ISellerService sellerService, int numberOfProducts, CustomerWorkerConfig config, Entities.Customer customer, ICartServiceClient serviceClient, ILogger logger) : base(sellerService, numberOfProducts, config, customer, logger)
     {
-        this.httpClient = httpClient;
+        this.serviceClient = serviceClient;
         this.cartItems = new Dictionary<(int, int), Product>(config.minMaxNumItemsRange.max);
         this.tids = config.trackTids ? new HashSet<string>() : null;
     }
 
-    public static DefaultCustomerWorker BuildCustomerWorker(IHttpClientFactory httpClientFactory, ISellerService sellerService, int numberOfProducts, CustomerWorkerConfig config, Entities.Customer customer)
+    public static DefaultCustomerWorker BuildCustomerWorker(ISellerService sellerService, ICartServiceClient serviceClient, int numberOfProducts, CustomerWorkerConfig config, Entities.Customer customer)
     {
         var logger = LoggerProxy.GetInstance("Customer" + customer.id.ToString());
-        return new DefaultCustomerWorker(sellerService, numberOfProducts, config, customer, httpClientFactory.CreateClient(), logger);
+        return new DefaultCustomerWorker(sellerService, numberOfProducts, config, customer, serviceClient, logger);
     }
 
     protected override void AddItemsToCart()
@@ -64,8 +64,7 @@ public class DefaultCustomerWorker : AbstractCustomerWorker
             int quantity = this.random.Next(this.config.minMaxQtyRange.min, this.config.minMaxQtyRange.max + 1);
             try
             {
-                string objStr = this.BuildCartItem(product, quantity);
-                this.BuildAddCartPayloadAndSend(objStr);
+                serviceClient.AddToCart(customer.id, BuildCartItem(product, quantity));
             }
             catch (Exception e)
             {
@@ -73,22 +72,10 @@ public class DefaultCustomerWorker : AbstractCustomerWorker
             }
         }
     }
-
-    protected virtual void BuildAddCartPayloadAndSend(string objStr)
-    {
-        StringContent payload = HttpUtils.BuildPayload(objStr);
-        HttpRequestMessage message = new(HttpMethod.Patch, string.Format(this.BaseAddCartUrl, this.customer.id))
-        {
-            Content = payload
-        };
-        this.httpClient.Send(message, HttpCompletionOption.ResponseHeadersRead);
-    }
-
+    
     protected override void InformFailedCheckout()
     {
-        // just cleaning cart state for next browsing
-        HttpRequestMessage message = new(HttpMethod.Patch, string.Format(this.BaseSealCartUrl, this.customer.id));
-        try { this.httpClient.Send(message); } catch(Exception){ }
+        serviceClient.Seal(customer.id);
     }
 
     // the idea is to reuse the cart state to resubmit an aborted customer checkout
@@ -99,31 +86,19 @@ public class DefaultCustomerWorker : AbstractCustomerWorker
     {
         return MAX_CHECKOUT_ATTEMPTS;
     }
-
-    protected virtual string BuildCheckoutUrl()
-    {
-        return string.Format(BaseCheckoutUrl, this.customer.id);
-    }
-
+    
     protected override void SendCheckoutRequest(string tid)
     {
-        string objStr = this.BuildCheckoutPayload(tid);
-        StringContent payload = HttpUtils.BuildPayload(objStr);
-        string url = this.BuildCheckoutUrl();
+        var payload = BuildCheckoutPayload(tid);
         int maxAttempts = this.GetMaxCheckoutAttempts();
         DateTime sentTs;
         int attempt = 1;
         try
         {
             bool success = false;
-            HttpResponseMessage resp;
             do {
                 sentTs = DateTime.UtcNow;
-                resp = this.httpClient.Send(new(HttpMethod.Post, url)
-                {
-                    Content = payload
-                });
-                success = resp.IsSuccessStatusCode;
+                success = serviceClient.Checkout(customer.id, payload).IsSuccess;
                 attempt++;
             } while(!success && attempt <= maxAttempts);
             if(success)
@@ -137,7 +112,7 @@ public class DefaultCustomerWorker : AbstractCustomerWorker
         }
         catch (Exception e)
         {
-            this.logger.LogError("Customer {0} Url {1}: Exception: {2} Message: {3} ", this.customer.id, url, e.GetType().Name, e.Message);
+            this.logger.LogError("Customer {0}: Exception: {1} Message: {2} ", this.customer.id, e.GetType().Name, e.Message);
             this.InformFailedCheckout();
         }
     }
@@ -159,21 +134,15 @@ public class DefaultCustomerWorker : AbstractCustomerWorker
     public override IDictionary<string, List<CartItem>> GetCartItemsPerTid(DateTime finishTime)
     {
         Dictionary<string,List<CartItem>> dict = new();
-        if (this.config.trackTids){
-            foreach(var tid in this.tids){
-                string url = this.config.cartUrl + "/" + this.customer.id + "/history/" + tid;
-                var resp = this.httpClient.Send(new(HttpMethod.Get, url));
-                if(resp.IsSuccessStatusCode){
-                    using var reader = new StreamReader(resp.Content.ReadAsStream());
-                    var str = reader.ReadToEnd();
-                    dict.Add(tid, JsonConvert.DeserializeObject<List<CartItem>>(str));
-                }
-            }
+        if (this.config.trackTids)
+        {
+            foreach(var tid in this.tids)
+                dict.Add(tid, serviceClient.GetCartItems(customer.id, tid).Value);
         }
         return dict;
     }
 
-    protected string BuildCheckoutPayload(string tid)
+    protected CustomerCheckout BuildCheckoutPayload(string tid)
     {
         // define payment type randomly
         var typeIdx = this.random.Next(1, 4);
@@ -200,10 +169,10 @@ public class DefaultCustomerWorker : AbstractCustomerWorker
             tid
         );
 
-        return JsonConvert.SerializeObject(customerCheckout);
+        return customerCheckout;
     }
 
-    private string BuildCartItem(Product product, int quantity)
+    private CartItem BuildCartItem(Product product, int quantity)
     {
         // define voucher from distribution
         float voucher = 0;
@@ -225,7 +194,7 @@ public class DefaultCustomerWorker : AbstractCustomerWorker
                 product.version
         );
 
-        return JsonConvert.SerializeObject(cartItem); 
+        return cartItem; 
     }
 
 }

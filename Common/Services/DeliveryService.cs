@@ -1,4 +1,5 @@
-﻿using Common.Workload.Metrics;
+﻿using Common.Networking;
+using Common.Workload.Metrics;
 using Common.Streaming;
 using Common.Workers.Delivery;
 using Common.Workload.Delivery;
@@ -7,7 +8,7 @@ namespace Common.Services;
 
 public class DeliveryService : IDeliveryService
 {
-    public delegate IDeliveryWorker BuildDeliveryWorkerDelegate(IHttpClientFactory httpClientFactory, DeliveryWorkerConfig config);
+    public delegate IDeliveryWorker BuildDeliveryWorkerDelegate(IDeliveryServiceClient serviceClient, DeliveryWorkerConfig config);
 
     private readonly IDeliveryWorker deliveryThread;
 

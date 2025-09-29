@@ -2,13 +2,14 @@
 using Common.Workers.Customer;
 using Common.Streaming;
 using Common.Entities;
+using Common.Networking;
 using Common.Workload.CustomerWorker;
 
 namespace Common.Services;
 
 public sealed class CustomerService : ICustomerService
 {
-    public delegate AbstractCustomerWorker BuildCustomerWorkerDelegate(IHttpClientFactory httpClientFactory, ISellerService sellerService, int numberOfProducts, CustomerWorkerConfig config, Customer customer);
+    public delegate AbstractCustomerWorker BuildCustomerWorkerDelegate(ISellerService sellerService, ICartServiceClient serviceClient, int numberOfProducts, CustomerWorkerConfig config, Customer customer);
 
     // callback
     public readonly BuildCustomerWorkerDelegate BuildCustomerWorker;

@@ -1,4 +1,5 @@
 ﻿using Common.Entities;
+using Common.Networking;
 using Common.Workload;
 using Common.Workload.Metrics;
 using Common.Workers.Seller;
@@ -9,7 +10,7 @@ namespace Common.Services;
 
 public sealed class SellerService : ISellerService
 {
-    public delegate ISellerWorker BuildSellerWorkerDelegate(int sellerId, IHttpClientFactory httpClientFactory, SellerWorkerConfig workerConfig);
+    public delegate ISellerWorker BuildSellerWorkerDelegate(int sellerId, ISellerServiceClient serviceClient, SellerWorkerConfig workerConfig);
 
     // callback
     public readonly BuildSellerWorkerDelegate BuildSellerWorker;

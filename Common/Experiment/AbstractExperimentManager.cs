@@ -31,7 +31,7 @@ public abstract class AbstractExperimentManager
     private const string InitGcMessage = "Memory used before collection:       {0:N0}";
     private const string AfterGcMessage = "Memory used after full collection:   {0:N0}";
 
-    protected readonly IHttpClientFactory httpClientFactory;
+    protected readonly IServiceClientFactory serviceClientFactory;
 
     protected readonly ExperimentConfig config;
 
@@ -55,13 +55,13 @@ public abstract class AbstractExperimentManager
     protected readonly MetricManager metricManager;
     protected readonly WorkloadManager workloadManager;
 
-    public AbstractExperimentManager(IHttpClientFactory httpClientFactory, BuildWorkloadManagerDelegate workloadManagerDelegate, BuildMetricManagerDelegate buildMetricManagerDelegate, BuildSellerWorkerDelegate sellerWorkerDelegate, BuildCustomerWorkerDelegate customerWorkerDelegate, BuildDeliveryWorkerDelegate deliveryWorkerDelegate, ExperimentConfig config, DuckDBConnection duckDBConnection)
+    public AbstractExperimentManager(IServiceClientFactory serviceClientFactory, BuildWorkloadManagerDelegate workloadManagerDelegate, BuildMetricManagerDelegate buildMetricManagerDelegate, BuildSellerWorkerDelegate sellerWorkerDelegate, BuildCustomerWorkerDelegate customerWorkerDelegate, BuildDeliveryWorkerDelegate deliveryWorkerDelegate, ExperimentConfig config, DuckDBConnection duckDBConnection)
     {
-        this.httpClientFactory = httpClientFactory;
+        this.serviceClientFactory = serviceClientFactory; 
         this.config = config;
         this.connection = duckDBConnection;
 
-        this.deliveryService = new DeliveryService(deliveryWorkerDelegate(httpClientFactory, config.deliveryWorkerConfig));
+        this.deliveryService = new DeliveryService(deliveryWorkerDelegate(serviceClientFactory.CreateDeliveryServiceClient(config.deliveryWorkerConfig), config.deliveryWorkerConfig));
 
         this.sellerWorkers = new Dictionary<int, ISellerWorker>();
         this.sellerService = new SellerService(this.sellerWorkers, sellerWorkerDelegate);
